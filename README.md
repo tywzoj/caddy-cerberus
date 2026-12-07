@@ -7,13 +7,13 @@ nixpkgs: no nixpkgs fork, custom Caddy derivation, or runtime `caddy add-package
 <!-- BEGIN GENERATED PINS -->
 | Component | Pin |
 | --- | --- |
-| Package release | `v1.0.1` |
+| Package release | `v1.1.0` |
 | Supported system | `x86_64-linux` |
 | Caddy | `2.11.9` |
-| Cerberus | `v0.4.9` |
+| Cerberus | `v0.5.0` |
 | nixpkgs | `4fe25e12eb9f4c744966dd3de5a05246cf098601` |
 
-[cerberus-example]: https://github.com/SJTUG/cerberus/blob/v0.4.9/Caddyfile
+[cerberus-example]: https://github.com/SJTUG/cerberus/blob/v0.5.0/Caddyfile
 <!-- END GENERATED PINS -->
 
 The Go module uses the canonical lowercase path
@@ -97,7 +97,7 @@ rather than implicitly following the default branch:
 
 <!-- BEGIN GENERATED INSTALL -->
 ```bash
-nix profile install github:tywzoj/caddy-cerberus/v1.0.1
+nix profile install github:tywzoj/caddy-cerberus/v1.1.0
 ```
 <!-- END GENERATED INSTALL -->
 
