@@ -184,6 +184,7 @@ def prepare():
 
     updated = replace_pin(original, "expectedCaddyVersion", caddy)
     updated = replace_pin(updated, "cerberusVersion", cerberus)
+    updated = replace_pin(updated, "packageVersion", tag.removeprefix("v"))
     updated = updated.replace(f"Caddy {old_caddy} with", f"Caddy {caddy} with")
     old_url = read_pin(original, r"inputs\.nixpkgs\.url")
     revision = old_url.rsplit("/", 1)[1]

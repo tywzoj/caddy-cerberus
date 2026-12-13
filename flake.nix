@@ -8,15 +8,21 @@
     let
       system = "x86_64-linux";
       pkgs = import nixpkgs { inherit system; };
+      packageVersion = "1.1.0";
       expectedCaddyVersion = "2.11.9";
       cerberusVersion = "v0.5.0";
       caddy-cerberus =
         assert pkgs.lib.assertMsg (pkgs.caddy.version == expectedCaddyVersion)
           "Review the Caddy version before updating nixpkgs.";
-        pkgs.caddy.withPlugins {
+        (pkgs.caddy.withPlugins {
           plugins = [ "github.com/sjtug/cerberus@${cerberusVersion}" ];
           hash = "sha256-wfseIA42QnYw5Ldz3G3YTlMj1KuNaqAljWG3Icqz+ng=";
-        };
+        }).overrideAttrs (finalAttrs: prevAttrs: {
+          pname = "caddy-cerberus";
+          name = "${finalAttrs.pname}-${packageVersion}";
+          # Keep version unchanged: nixpkgs uses it to select and identify Caddy.
+          passthru = prevAttrs.passthru // { inherit packageVersion; };
+        });
     in
     {
       packages.${system} = {
@@ -28,6 +34,11 @@
         caddy-cerberus = pkgs.runCommand "caddy-cerberus-check" {
           nativeBuildInputs = [ caddy-cerberus ];
         } ''
+          if [[ "$(basename ${caddy-cerberus})" != *-caddy-cerberus-${packageVersion} ]]; then
+            echo "Expected a caddy-cerberus-${packageVersion} store path, got: ${caddy-cerberus}" >&2
+            exit 1
+          fi
+
           version="$(caddy version)"
           echo "$version"
           reported="''${version%% *}"

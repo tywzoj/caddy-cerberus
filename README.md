@@ -23,6 +23,19 @@ This release includes its generated web assets; no frontend build is needed.
 Both `packages.x86_64-linux.caddy-cerberus` and the default package provide the
 custom `caddy` executable.
 
+The Nix store output is named `/nix/store/<hash>-caddy-cerberus-<packageVersion>`.
+`packageVersion` in `flake.nix` is the package release version without the `v`
+prefix; the updater maintains it alongside the generated release information
+above. The hash prefix is required by Nix. The derivation's `version` and
+`caddy version` still identify **upstream Caddy**, not this package release:
+nixpkgs uses that version to select Caddy's source and inject its runtime version.
+The package release version is available separately with
+`nix eval --raw .#caddy-cerberus.packageVersion`.
+It is stored in the flake rather than inferred from Git tags at evaluation time,
+so a checkout, a commit-pinned flake, and a release tag produce the same package
+for the same source. Existing release tags and cached store paths are unchanged;
+use a revision containing this naming change to get the new name.
+
 ## Local build and verification
 
 Install Nix and enable flakes in `~/.config/nix/nix.conf` (or `/etc/nix/nix.conf`):
@@ -364,8 +377,10 @@ GitHub Actions artifacts or release assets.
   the dependency lock. Nix build logs and a failure annotation identify errors.
 - **Release** (`.github/workflows/release.yml`) runs for tags matching
   `v*.*.*`, such as `v1.0.0`, or via `workflow_dispatch` on a release tag
-  (branch dispatches cannot publish). It calls CI for validation without passing secrets,
-  then runs its own optional cache publication and download verification jobs.
+  (branch dispatches cannot publish). It calls CI for validation without passing
+  secrets. CI rejects a tag that does not equal `v${packageVersion}` from
+  `flake.nix`. Release then runs its own optional cache publication and download
+  verification jobs.
   Finally it creates a GitHub Release containing the
   package release version, Caddy version, supported system, and installation
   command. A failed build/check/cache push/download verification prevents release creation.
@@ -400,8 +415,9 @@ when its Caddy package matches the upstream stable version, then regenerates
 `flake.lock`. If nixpkgs has not packaged that version yet, the run fails with
 an explicit message and retries on the next schedule; it does not bypass the
 version assertion or introduce a custom Caddy derivation. Cerberus-only updates
-keep the nixpkgs pin. Both paths regenerate the vendored plugin source hash,
-update this README's pins, and run `nix flake check` and `nix build`, preserving
+keep the nixpkgs pin. Both paths set `packageVersion` in `flake.nix` to the new
+release version, regenerate the vendored plugin source hash, update this README's
+pins, and run `nix flake check` and `nix build`, preserving
 the exact build-info, handler and runtime checks.
 
 The `GENERATED PINS` and `GENERATED INSTALL` comment markers delimit the
@@ -409,7 +425,10 @@ README sections maintained by `scripts/update_upstreams.py`: package and
 dependency versions, the pinned upstream example link, and the release install
 command. Keep these markers intact. The updater replaces only these sections,
 leaving historical versions and version-rule examples elsewhere unchanged.
-For manual releases, update both blocks together.
+For manual releases, set `packageVersion` in `flake.nix` to the new version
+without `v` and update both blocks together before tagging that commit as
+`v${packageVersion}`. Do not change the Caddy or Cerberus pins merely to rename
+the package.
 
 Only after validation does the workflow atomically push the dependency commit
 to `main` and its new release tag. A concurrent change to `main` or a tag

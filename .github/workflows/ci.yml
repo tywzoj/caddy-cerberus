@@ -46,6 +46,17 @@ jobs:
           name: ${{ vars.CACHIX_CACHE }}
           skipPush: true
 
+      - name: Verify release tag matches package version
+        if: github.ref_type == 'tag'
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          package_version="$(nix eval --raw .#packages.x86_64-linux.caddy-cerberus.packageVersion)"
+          if [[ "$RELEASE_TAG" != "v$package_version" ]]; then
+            echo "::error::Release tag $RELEASE_TAG does not match packageVersion $package_version in flake.nix"
+            exit 1
+          fi
+
       - name: Check flake and package invariants
         run: nix flake check --no-update-lock-file --print-build-logs
 

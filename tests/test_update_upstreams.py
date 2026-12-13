@@ -133,6 +133,7 @@ class PrepareTests(unittest.TestCase):
         self.flake = (
             'description = "Caddy 2.9.0 with the Cerberus plugin";\n'
             f'inputs.nixpkgs.url = "github:NixOS/nixpkgs/{"a" * 40}";\n'
+            'packageVersion = "1.0.1";\n'
             'expectedCaddyVersion = "2.9.0";\n'
             'cerberusVersion = "v0.1.0";\n'
             f'hash = "{HASH}";\n'
@@ -176,8 +177,12 @@ class PrepareTests(unittest.TestCase):
             return self.packaged_caddy
         self.fail(f"Unexpected command: {args}")
 
-    def execute(self, *, build_failure=False, hash_log=HASH_LOG):
+    def execute(self, *, build_failure=False, hash_log=HASH_LOG, package_version="1.1.0"):
         def nix(args, **kwargs):
+            self.assertEqual(
+                updater.read_pin(Path("flake.nix").read_text(), "packageVersion"),
+                package_version,
+            )
             if ".#packages.x86_64-linux.caddy-cerberus.src" in args:
                 return subprocess.CompletedProcess(args, 1, stdout=hash_log)
             if build_failure and args[:3] == ["nix", "flake", "check"]:
@@ -197,6 +202,9 @@ class PrepareTests(unittest.TestCase):
         commands = self.execute()
         self.assertEqual(Path("outputs").read_text(), "tag=v1.1.0\nchanged=true\n")
         self.assertEqual(updater.pins(Path("flake.nix").read_text()), ("2.10.0", "v0.1.1"))
+        self.assertEqual(
+            updater.read_pin(Path("flake.nix").read_text(), "packageVersion"), "1.1.0"
+        )
         self.assertNotIn(updater.FAKE_HASH, Path("flake.nix").read_text())
         self.assertIn("b" * 40, Path("README.md").read_text())
         self.assertIn(
@@ -209,10 +217,13 @@ class PrepareTests(unittest.TestCase):
 
     def test_cerberus_only_does_not_update_nixpkgs(self):
         self.caddy = "v2.9.0"
-        commands = self.execute()
+        commands = self.execute(package_version="1.0.2")
         self.assertEqual(Path("outputs").read_text(), "tag=v1.0.2\nchanged=true\n")
         self.assertNotIn(["nix", "flake", "update", "nixpkgs"], commands)
         self.assertIn("a" * 40, Path("flake.nix").read_text())
+        self.assertEqual(
+            updater.read_pin(Path("flake.nix").read_text(), "packageVersion"), "1.0.2"
+        )
         readme = Path("README.md").read_text()
         self.assertIn(f'| nixpkgs | `{"a" * 40}` |', readme)
         self.assertIn("nix profile install github:example/project/v1.0.2", readme)
@@ -227,6 +238,20 @@ class PrepareTests(unittest.TestCase):
         self.published = []
         self.assertEqual(self.execute(), [])
         self.assertEqual(Path("outputs").read_text(), "tag=v1.0.1\nchanged=false\n")
+        self.assertEqual(Path("flake.nix").read_text(), self.flake)
+
+    def test_missing_or_duplicate_package_version_fails_without_edits(self):
+        for text in (
+            self.flake.replace('packageVersion = "1.0.1";\n', ""),
+            self.flake + 'packageVersion = "1.0.1";\n',
+        ):
+            with self.subTest(text=text):
+                Path("flake.nix").write_text(text)
+                with self.assertRaisesRegex(ValueError, "exactly one packageVersion pin"):
+                    self.execute()
+                self.assertEqual(Path("flake.nix").read_text(), text)
+                self.assertEqual(Path("README.md").read_text(), README_TEMPLATE)
+                self.assertFalse(Path("outputs").exists())
 
     def test_nixpkgs_lag_is_an_explicit_failure_without_edits(self):
         self.packaged_caddy = "2.9.0"
