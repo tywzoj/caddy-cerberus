@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare a validated upstream update; the workflow owns commits and publication."""
+"""Prepare a validated source update without creating tags or publishing releases."""
 
 import json
 import os
@@ -75,6 +75,14 @@ def replace_pin(text, name, value):
     return text.replace(f'{name} = "{old}";', f'{name} = "{value}";', 1)
 
 
+def package_version(text):
+    value = read_pin(text, "packageVersion")
+    version(value)
+    if value.startswith("v"):
+        raise ValueError("packageVersion must not include the v tag prefix")
+    return value
+
+
 def pins(text):
     return read_pin(text, "expectedCaddyVersion"), read_pin(text, "cerberusVersion")
 
@@ -141,29 +149,18 @@ def regenerate_hash(path):
     path.write_text(replace_pin(path.read_text(), "hash", actual))
 
 
-def output(tag="", changed=False):
-    print(f"Release tag: {tag or '(none)'}; dependency changes: {changed}")
+def output(package="", changed=False):
+    print(f"Package version: {package or '(unchanged)'}; dependency changes: {changed}")
     if os.environ.get("GITHUB_OUTPUT"):
         with open(os.environ["GITHUB_OUTPUT"], "a") as stream:
-            stream.write(f"tag={tag}\nchanged={str(changed).lower()}\n")
+            stream.write(f"package-version={package}\nchanged={str(changed).lower()}\n")
 
 
 def prepare():
     repository = os.environ["GITHUB_REPOSITORY"]
-    tags = run("git", "tag", "--merged", "HEAD").splitlines()
-    current_tag = latest_tag(tag for tag in tags if tag.startswith("v"))
-    releases = {
-        release["tag_name"]
-        for release in api_items(f"repos/{repository}/releases?per_page=100")
-        if not release["draft"] and not release["prerelease"]
-    }
-    # A previous run may have pushed its tag but failed before publishing.
-    if current_tag not in releases:
-        output(current_tag)
-        return
-
     path = Path("flake.nix")
     original = path.read_text()
+    current_version = package_version(original)
     old_caddy, old_cerberus = pins(original)
     caddy = max(
         (old_caddy, upstream_version("caddyserver/caddy")), key=version
@@ -175,15 +172,13 @@ def prepare():
         output()
         return
 
-    released_caddy, released_cerberus = pins(run("git", "show", f"{current_tag}:flake.nix"))
     tag = next_version(
-        current_tag, [(released_caddy, caddy), (released_cerberus, cerberus)]
+        current_version, [(old_caddy, caddy), (old_cerberus, cerberus)]
     )
-    if tag in run("git", "tag", "--list").splitlines():
-        raise ValueError(f"Release tag already exists outside this history: {tag}")
 
     updated = replace_pin(original, "expectedCaddyVersion", caddy)
     updated = replace_pin(updated, "cerberusVersion", cerberus)
+    updated = replace_pin(updated, "packageVersion", tag.removeprefix("v"))
     updated = updated.replace(f"Caddy {old_caddy} with", f"Caddy {caddy} with")
     old_url = read_pin(original, r"inputs\.nixpkgs\.url")
     revision = old_url.rsplit("/", 1)[1]
@@ -219,7 +214,7 @@ def prepare():
     subprocess.run(
         ["nix", "build", "--no-update-lock-file", "--print-build-logs"], check=True
     )
-    output(tag, changed=True)
+    output(tag.removeprefix("v"), changed=True)
 
 
 if __name__ == "__main__":

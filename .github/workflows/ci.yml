@@ -31,7 +31,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Test upstream release versioning
+      - name: Test version updates and release automation
         run: python3 -m unittest discover -s tests -p 'test_*.py'
 
       - uses: cachix/install-nix-action@13d8dd58da0234aa297dedd986986ccb8e7f3e24 # v31.11.1
@@ -45,6 +45,17 @@ jobs:
         with:
           name: ${{ vars.CACHIX_CACHE }}
           skipPush: true
+
+      - name: Verify release tag matches package version
+        if: github.ref_type == 'tag'
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          package_version="$(nix eval --no-update-lock-file --raw .#packages.x86_64-linux.caddy-cerberus.packageVersion)"
+          if [[ "$RELEASE_TAG" != "v$package_version" ]]; then
+            echo "::error::Release tag $RELEASE_TAG does not match packageVersion $package_version in flake.nix"
+            exit 1
+          fi
 
       - name: Check flake and package invariants
         run: nix flake check --no-update-lock-file --print-build-logs

@@ -7,7 +7,7 @@ nixpkgs: no nixpkgs fork, custom Caddy derivation, or runtime `caddy add-package
 <!-- BEGIN GENERATED PINS -->
 | Component | Pin |
 | --- | --- |
-| Package release | `v1.1.0` |
+| Package release | `v1.1.1` |
 | Supported system | `x86_64-linux` |
 | Caddy | `2.11.9` |
 | Cerberus | `v0.5.0` |
@@ -22,6 +22,19 @@ organization is styled SJTUG.
 This release includes its generated web assets; no frontend build is needed.
 Both `packages.x86_64-linux.caddy-cerberus` and the default package provide the
 custom `caddy` executable.
+
+The Nix store output is named `/nix/store/<hash>-caddy-cerberus-<packageVersion>`.
+`packageVersion` in `flake.nix` is the package release version without the `v`
+prefix; the updater maintains it alongside the generated release information
+above. The hash prefix is required by Nix. The derivation's `version` and
+`caddy version` still identify **upstream Caddy**, not this package release:
+nixpkgs uses that version to select Caddy's source and inject its runtime version.
+The package release version is available separately with
+`nix eval --raw .#caddy-cerberus.packageVersion`.
+It is stored in the flake rather than inferred from Git tags at evaluation time,
+so a checkout, a commit-pinned flake, and a release tag produce the same package
+for the same source. Existing release tags and cached store paths are unchanged;
+use a revision containing this naming change to get the new name.
 
 ## Local build and verification
 
@@ -97,7 +110,7 @@ rather than implicitly following the default branch:
 
 <!-- BEGIN GENERATED INSTALL -->
 ```bash
-nix profile install github:tywzoj/caddy-cerberus/v1.1.0
+nix profile install github:tywzoj/caddy-cerberus/v1.1.1
 ```
 <!-- END GENERATED INSTALL -->
 
@@ -343,7 +356,8 @@ available from a cache.
 
 ```text
 PR / main push -> CI -> build + checks (read-only cache access)
-Release tag -> CI validation -> publish-cache -> verify-cache -> GitHub Release
+main packageVersion -> Tag package version -> Release tag
+  -> CI validation -> publish-cache -> verify-cache -> GitHub Release
                                     |
                                   Cachix -> server installation
 ```
@@ -364,28 +378,43 @@ GitHub Actions artifacts or release assets.
   the dependency lock. Nix build logs and a failure annotation identify errors.
 - **Release** (`.github/workflows/release.yml`) runs for tags matching
   `v*.*.*`, such as `v1.0.0`, or via `workflow_dispatch` on a release tag
-  (branch dispatches cannot publish). It calls CI for validation without passing secrets,
-  then runs its own optional cache publication and download verification jobs.
+  (branch dispatches cannot publish). It calls CI for validation without passing
+  secrets. CI rejects a tag that does not equal `v${packageVersion}` from
+  `flake.nix`. Release then runs its own optional cache publication and download
+  verification jobs.
   Finally it creates a GitHub Release containing the
   package release version, Caddy version, supported system, and installation
   command. A failed build/check/cache push/download verification prevents release creation.
   Manual releases can still be started by pushing a tag.
+- **Tag package version** (`.github/workflows/tag-version.yml`) checks
+  `packageVersion` on `main` when `flake.nix` is pushed, after a successful
+  **Update upstreams** run, or when manually dispatched on `main`. It creates
+  the matching `vX.Y.Z` tag if missing and dispatches Release at that tag.
+  The `workflow_run` trigger covers the updater's `GITHUB_TOKEN` pushes, which
+  do not trigger push workflows. It checks the latest `main`, not the updater
+  run's pre-update commit. Only successful same-repository `main` updater runs
+  can take this path; pull requests do not have a tagging path.
 - **Update upstreams** (`.github/workflows/update-upstreams.yml`) checks stable
   Caddy and Cerberus tags daily at **03:23 UTC (11:23 China Standard Time)**,
-  and supports manual runs on `main`. See the automatic update policy below.
+  and supports manual runs on `main`. It only commits validated source-version,
+  dependency lock/hash, and generated README updates. It never creates tags or
+  dispatches releases. See the automatic update policy below.
 - Actions are pinned to commit SHAs. Build jobs have read-only repository
-  permissions. The release publishing job and the updater have `contents: write`;
-  the updater also has `actions: write` to dispatch Release.
+  permissions. The updater has `contents: write` only. The tagging job has
+  `contents: write` and `actions: write`; the release publishing job has
+  `contents: write`.
 
 ### Automatic upstream updates
 
 The updater checks all upstream tags, compares versions numerically, and ignores
 prereleases and non-SemVer tags. This also supports Cerberus releases that have
 only Git tags, without a GitHub Release. Unchanged or older upstream versions do
-not cause a commit or release.
+not cause a source commit or version bump.
 
 The package version advances **once by the largest change level** across both
-dependencies, relative to the previous package tag: major > minor > patch.
+dependencies, relative to their current source pins: major > minor > patch.
+The base is `packageVersion` in `flake.nix`, not the latest Git tag or published
+release, so a manual version bump is preserved by the next automated update.
 Less significant components are reset to zero, including for upstream `0.x`
 versions. For example:
 
@@ -400,8 +429,9 @@ when its Caddy package matches the upstream stable version, then regenerates
 `flake.lock`. If nixpkgs has not packaged that version yet, the run fails with
 an explicit message and retries on the next schedule; it does not bypass the
 version assertion or introduce a custom Caddy derivation. Cerberus-only updates
-keep the nixpkgs pin. Both paths regenerate the vendored plugin source hash,
-update this README's pins, and run `nix flake check` and `nix build`, preserving
+keep the nixpkgs pin. Both paths set `packageVersion` in `flake.nix` to the new
+release version, regenerate the vendored plugin source hash, update this README's
+pins, and run `nix flake check` and `nix build`, preserving
 the exact build-info, handler and runtime checks.
 
 The `GENERATED PINS` and `GENERATED INSTALL` comment markers delimit the
@@ -409,31 +439,43 @@ README sections maintained by `scripts/update_upstreams.py`: package and
 dependency versions, the pinned upstream example link, and the release install
 command. Keep these markers intact. The updater replaces only these sections,
 leaving historical versions and version-rule examples elsewhere unchanged.
-For manual releases, update both blocks together.
+For manual releases, set `packageVersion` in `flake.nix` to the new version
+without `v` and update both blocks together. Once this reaches `main`, the
+independent tagging workflow creates `v${packageVersion}` and requests Release.
+Do not change the Caddy or Cerberus pins merely to rename the package.
 
-Only after validation does the workflow atomically push the dependency commit
-to `main` and its new release tag. A concurrent change to `main` or a tag
-collision rejects the push rather than overwriting work. The updater has no
-cache write token. It explicitly dispatches Release **at that tag**, because
-tag pushes made with `GITHUB_TOKEN` do not trigger another push workflow.
-Release repeats CI validation and remains the only cache publisher.
+Only after validation does the updater push its source commit to `main`.
+A concurrent change to `main` rejects that push rather than overwriting work.
+The updater has no cache write token or Actions write permission and does not
+read package tags or releases. Its successful completion wakes the independent
+tagging workflow, even though its bot push does not wake push workflows.
+Human pushes and merged manual version changes use the same tagging logic.
+The tagging workflow explicitly dispatches Release **at the tag**, because its
+`GITHUB_TOKEN` tag push also cannot trigger another push workflow.
+Release retains CI validation and remains the only cache publisher.
 
 Setup: merge these workflows into `main`, enable Actions, and allow the
 repository's `GITHUB_TOKEN` to write contents and dispatch workflows. Branch
 rules must permit the bot's direct update to `main`; if they require pull
-requests, this direct-publish workflow fails rather than bypassing them. No
-personal access token is required. An initial published stable `vX.Y.Z` tag
-reachable from `main` is required as the version baseline (this repository
-already has one). Cache secrets remain optional as described above.
+requests, the source-update workflow fails rather than bypassing them. Tag rules
+must also permit the tagging job to create release tags. No personal access
+token or initial release tag is required; the source version is the baseline.
+Cache secrets remain optional as described above.
 
-Runs are serialized. If a tag was pushed but its release was not published,
-the next run dispatches that existing tag before attempting further updates;
-it does not increment the version again. Release jobs are also serialized per
-tag, and an existing published release is not recreated. Failed builds, API
-requests, hash generation or publication are visible as failed Actions runs.
+Updater and tagging runs are serialized independently. An already-published
+version is a no-op. An existing unpublished tag is retried at its original
+commit, even if `main` has gained other commits with the same version; tags are
+never moved or force-pushed. Tags outside the checked-out main history or with
+a mismatched source version fail explicitly. A failed tag push cannot dispatch
+Release. If dispatch/publication fails, rerun **Tag package version** on `main`
+while that version is current, or rerun **Release** directly at the existing
+tag after `main` has advanced to another version. Daily successful updater runs
+also retry the current version without bumping it merely to retry publication.
+Release jobs remain serialized per tag. Failed builds, API requests, hash
+generation or publication are visible as failed Actions runs.
 The schedule does not deploy or restart production servers.
 
-Run the updater's focused tests locally with:
+Run the version-update and tagging tests locally with:
 
 ```bash
 python3 -m unittest discover -s tests -p 'test_*.py'
@@ -444,12 +486,12 @@ python3 -m unittest discover -s tests -p 'test_*.py'
 Use a test server before production; the workflow cannot verify a server it
 cannot access. Do not treat these steps as already completed:
 
-1. Review and merge the intended commit. Confirm its CI checks, including the
-   HTTP runtime check, pass. Ordinary CI does not populate the cache.
-2. Choose an unused release version and tag that exact reviewed commit. Push
-   the tag only when ready to publish; the existing release workflow repeats
-   validation and creates the release after success. Merely passing branch CI
-   does not publish a release or cache. For download-only deployment, require
+1. Review the intended change, including an unused `packageVersion` and matching
+   generated README blocks. Confirm its CI checks, including the HTTP runtime
+   check, pass. Ordinary CI does not populate the cache.
+2. Merge into `main`; tagging and Release run automatically. Release repeats
+   validation before publication. Merely passing branch CI does not publish a
+   release or cache. For download-only deployment, require
    a successful `verify-cache` job in this release run, not a skipped job.
 3. On a clean test server configured with the public cache, install that exact
    tag using the download-only systemd instructions above. Record the commit,

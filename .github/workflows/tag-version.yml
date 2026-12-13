@@ -1,0 +1,50 @@
+name: Tag package version
+
+on:
+  push:
+    branches: ["main"]
+    paths: ["flake.nix"]
+  # The updater's GITHUB_TOKEN push does not emit another push workflow run.
+  workflow_run:
+    workflows: ["Update upstreams"]
+    types: [completed]
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tag-package-version
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    if: >-
+      ${{
+        github.ref == 'refs/heads/main' &&
+        (github.event_name != 'workflow_run' ||
+          (github.event.workflow_run.conclusion == 'success' &&
+            github.event.workflow_run.head_repository.full_name == github.repository))
+      }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Tag the current main package version and request Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh auth setup-git
+          python3 -m scripts.release_version
+
+      - name: Report failure
+        if: failure()
+        run: echo "::error::Package tagging or Release dispatch failed. Inspect the logs and rerun Tag package version on main."
