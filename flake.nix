@@ -8,7 +8,7 @@
     let
       system = "x86_64-linux";
       pkgs = import nixpkgs { inherit system; };
-      packageVersion = "1.1.0";
+      packageVersion = "1.1.1";
       expectedCaddyVersion = "2.11.9";
       cerberusVersion = "v0.5.0";
       caddy-cerberus =

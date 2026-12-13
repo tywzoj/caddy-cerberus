@@ -7,7 +7,7 @@ nixpkgs: no nixpkgs fork, custom Caddy derivation, or runtime `caddy add-package
 <!-- BEGIN GENERATED PINS -->
 | Component | Pin |
 | --- | --- |
-| Package release | `v1.1.0` |
+| Package release | `v1.1.1` |
 | Supported system | `x86_64-linux` |
 | Caddy | `2.11.9` |
 | Cerberus | `v0.5.0` |
@@ -110,7 +110,7 @@ rather than implicitly following the default branch:
 
 <!-- BEGIN GENERATED INSTALL -->
 ```bash
-nix profile install github:tywzoj/caddy-cerberus/v1.1.0
+nix profile install github:tywzoj/caddy-cerberus/v1.1.1
 ```
 <!-- END GENERATED INSTALL -->
 
