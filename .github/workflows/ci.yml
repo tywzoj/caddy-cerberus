@@ -51,7 +51,7 @@ jobs:
         env:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          package_version="$(nix eval --raw .#packages.x86_64-linux.caddy-cerberus.packageVersion)"
+          package_version="$(nix eval --no-update-lock-file --raw .#packages.x86_64-linux.caddy-cerberus.packageVersion)"
           if [[ "$RELEASE_TAG" != "v$package_version" ]]; then
             echo "::error::Release tag $RELEASE_TAG does not match packageVersion $package_version in flake.nix"
             exit 1
