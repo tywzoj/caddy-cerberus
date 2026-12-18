@@ -8,15 +8,15 @@
     let
       system = "x86_64-linux";
       pkgs = import nixpkgs { inherit system; };
-      packageVersion = "1.1.1";
+      packageVersion = "1.2.0";
       expectedCaddyVersion = "2.11.9";
-      cerberusVersion = "v0.5.0";
+      cerberusVersion = "v0.6.0";
       caddy-cerberus =
         assert pkgs.lib.assertMsg (pkgs.caddy.version == expectedCaddyVersion)
           "Review the Caddy version before updating nixpkgs.";
         (pkgs.caddy.withPlugins {
           plugins = [ "github.com/sjtug/cerberus@${cerberusVersion}" ];
-          hash = "sha256-wfseIA42QnYw5Ldz3G3YTlMj1KuNaqAljWG3Icqz+ng=";
+          hash = "sha256-c3D7qOzAc3ulvTwcATHZ0n+j1+MFE8cPfKBpcW3WjoI=";
         }).overrideAttrs (finalAttrs: prevAttrs: {
           pname = "caddy-cerberus";
           name = "${finalAttrs.pname}-${packageVersion}";
